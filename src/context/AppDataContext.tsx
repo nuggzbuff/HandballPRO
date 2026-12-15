@@ -1,40 +1,78 @@
 // src/context/AppDataContext.tsx
-// Hrani vse podatke aplikacije, jih ob zagonu prebere iz telefona
-// in ob vsaki spremembi samodejno shrani.
+// Most med SQLite bazo in zasloni. Ob zagonu prebere vse podatke iz baze,
+// vsaka sprememba (dodaj/uredi/izbriši) se najprej zapiše v bazo,
+// nato pa se podatki ponovno preberejo. Tako je baza vedno vir resnice.
 
 import {
   createContext,
   ReactNode,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 
-import { loadData, saveData } from "@/storage/storage";
-import {
+import * as repo from "@/db/repositories";
+import type { Db } from "@/db/types";
+
+import type {
   AppData,
   EventItem,
   Goal,
   MatchRecord,
   MindsetCheckIn,
+  NewItem,
   Profile,
   TrainingSession,
 } from "./types";
 
-const STORAGE_KEY = "appData";
+type AppDataContextValue = {
+  db: Db;
+  data: AppData;
+  loaded: boolean;
+  error: string | null;
+  refresh: () => Promise<void>;
 
-// Začetno stanje, ko aplikacijo odpremo prvič
-const defaultData: AppData = {
-  profile: {
-    name: "",
-    position: "",
-    hand: "",
-    jerseyNumber: "",
-    team: "",
-    heightCm: "",
-    weightKg: "",
-    bio: "",
-  },
+  updateProfile: (changes: Omit<Profile, "id">) => Promise<void>;
+
+  addEvent: (item: NewItem<EventItem>) => Promise<void>;
+  updateEvent: (id: number, item: NewItem<EventItem>) => Promise<void>;
+  deleteEvent: (id: number) => Promise<void>;
+
+  addMatch: (item: NewItem<MatchRecord>) => Promise<void>;
+  updateMatch: (id: number, item: NewItem<MatchRecord>) => Promise<void>;
+  deleteMatch: (id: number) => Promise<void>;
+
+  addSession: (item: NewItem<TrainingSession>) => Promise<void>;
+  updateSession: (id: number, item: NewItem<TrainingSession>) => Promise<void>;
+  deleteSession: (id: number) => Promise<void>;
+
+  addCheckIn: (item: NewItem<MindsetCheckIn>) => Promise<void>;
+  deleteCheckIn: (id: number) => Promise<void>;
+
+  addGoal: (item: NewItem<Goal>) => Promise<void>;
+  updateGoal: (id: number, item: NewItem<Goal>) => Promise<void>;
+  deleteGoal: (id: number) => Promise<void>;
+
+  resetAllData: () => Promise<void>;
+};
+
+const emptyProfile: Profile = {
+  id: 0,
+  name: "",
+  position: "",
+  hand: "",
+  jerseyNumber: "",
+  team: "",
+  heightCm: "",
+  weightKg: "",
+  city: "Velenje",
+  bio: "",
+};
+
+const emptyData: AppData = {
+  profile: emptyProfile,
   events: [],
   matches: [],
   sessions: [],
@@ -42,178 +80,103 @@ const defaultData: AppData = {
   goals: [],
 };
 
-// ---------- Pomožne funkcije ----------
-
-// Naredi enolično oznako za nov zapis
-function createId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+// Prebere vse podatke igralca iz baze
+export async function loadAllData(db: Db): Promise<AppData> {
+  const profile = await repo.getPlayer(db);
+  const [events, matches, sessions, checkIns, goals] = await Promise.all([
+    repo.listEvents(db, profile.id),
+    repo.listMatches(db, profile.id),
+    repo.listTrainings(db, profile.id),
+    repo.listCheckIns(db, profile.id),
+    repo.listGoals(db, profile.id),
+  ]);
+  return { profile, events, matches, sessions, checkIns, goals };
 }
-
-// Doda nov zapis na konec seznama
-function addTo<T extends { id: string }>(list: T[], item: Omit<T, "id">): T[] {
-  const newItem = { ...item, id: createId() } as unknown as T;
-  return [...list, newItem];
-}
-
-// Spremeni zapis z danim id-jem
-function updateIn<T extends { id: string }>(
-  list: T[],
-  id: string,
-  changes: Partial<Omit<T, "id">>,
-): T[] {
-  return list.map((entry) =>
-    entry.id === id ? { ...entry, ...changes } : entry,
-  );
-}
-
-// Izbriše zapis z danim id-jem
-function removeFrom<T extends { id: string }>(list: T[], id: string): T[] {
-  return list.filter((entry) => entry.id !== id);
-}
-
-// ---------- Kaj kontekst ponuja zaslonom ----------
-
-type AppDataContextValue = {
-  data: AppData;
-  loaded: boolean; // true, ko so podatki prebrani iz telefona
-
-  updateProfile: (changes: Partial<Profile>) => void;
-
-  addEvent: (item: Omit<EventItem, "id">) => void;
-  updateEvent: (id: string, changes: Partial<Omit<EventItem, "id">>) => void;
-  deleteEvent: (id: string) => void;
-
-  addMatch: (item: Omit<MatchRecord, "id">) => void;
-  updateMatch: (id: string, changes: Partial<Omit<MatchRecord, "id">>) => void;
-  deleteMatch: (id: string) => void;
-
-  addSession: (item: Omit<TrainingSession, "id">) => void;
-  updateSession: (
-    id: string,
-    changes: Partial<Omit<TrainingSession, "id">>,
-  ) => void;
-  deleteSession: (id: string) => void;
-
-  addCheckIn: (item: Omit<MindsetCheckIn, "id">) => void;
-  updateCheckIn: (
-    id: string,
-    changes: Partial<Omit<MindsetCheckIn, "id">>,
-  ) => void;
-  deleteCheckIn: (id: string) => void;
-
-  addGoal: (item: Omit<Goal, "id">) => void;
-  updateGoal: (id: string, changes: Partial<Omit<Goal, "id">>) => void;
-  deleteGoal: (id: string) => void;
-
-  resetAllData: () => void;
-};
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
 
-// ---------- Provider: ovije celotno aplikacijo ----------
-
-export function AppDataProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState<AppData>(defaultData);
+export function AppDataProvider({ db, children }: { db: Db; children: ReactNode }) {
+  const [data, setData] = useState<AppData>(emptyData);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // 1) Ob zagonu preberemo shranjene podatke
+  // Prebere podatke iz baze in posodobi stanje
+  const applyLoad = useCallback(
+    (isCancelled: () => boolean = () => false) =>
+      loadAllData(db).then(
+        (next) => {
+          if (isCancelled()) return;
+          setData(next);
+          setError(null);
+          setLoaded(true);
+        },
+        (e: unknown) => {
+          if (isCancelled()) return;
+          setError(e instanceof Error ? e.message : String(e));
+          setLoaded(true);
+        },
+      ),
+    [db],
+  );
+
+  const refresh = useCallback(() => applyLoad(), [applyLoad]);
+
+  // Prvo branje ob zagonu
   useEffect(() => {
     let cancelled = false;
-
-    async function load() {
-      const stored = await loadData<Partial<AppData>>(STORAGE_KEY, {});
-      if (cancelled) return;
-      // Združimo s privzetimi vrednostmi, da nič ne manjka
-      setData({
-        ...defaultData,
-        ...stored,
-        profile: { ...defaultData.profile, ...stored.profile },
-      });
-      setLoaded(true);
-    }
-
-    load();
+    applyLoad(() => cancelled);
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyLoad]);
 
-  // 2) Ob vsaki spremembi podatke shranimo
-  useEffect(() => {
-    if (loaded) {
-      saveData(STORAGE_KEY, data);
-    }
-  }, [data, loaded]);
+  const value = useMemo<AppDataContextValue>(() => {
+    const playerId = data.profile.id;
 
-  const value: AppDataContextValue = {
-    data,
-    loaded,
+    // Izvede spremembo v bazi in nato osveži stanje
+    const mutate =
+      <A extends unknown[]>(fn: (...args: A) => Promise<unknown>) =>
+      async (...args: A) => {
+        await fn(...args);
+        await refresh();
+      };
 
-    updateProfile: (changes) =>
-      setData((prev) => ({
-        ...prev,
-        profile: { ...prev.profile, ...changes },
-      })),
+    return {
+      db,
+      data,
+      loaded,
+      error,
+      refresh,
 
-    addEvent: (item) =>
-      setData((prev) => ({ ...prev, events: addTo(prev.events, item) })),
-    updateEvent: (id, changes) =>
-      setData((prev) => ({
-        ...prev,
-        events: updateIn(prev.events, id, changes),
-      })),
-    deleteEvent: (id) =>
-      setData((prev) => ({ ...prev, events: removeFrom(prev.events, id) })),
+      updateProfile: mutate((p: Omit<Profile, "id">) => repo.updatePlayer(db, playerId, p)),
 
-    addMatch: (item) =>
-      setData((prev) => ({ ...prev, matches: addTo(prev.matches, item) })),
-    updateMatch: (id, changes) =>
-      setData((prev) => ({
-        ...prev,
-        matches: updateIn(prev.matches, id, changes),
-      })),
-    deleteMatch: (id) =>
-      setData((prev) => ({ ...prev, matches: removeFrom(prev.matches, id) })),
+      addEvent: mutate((e: NewItem<EventItem>) => repo.addEvent(db, playerId, e)),
+      updateEvent: mutate((id: number, e: NewItem<EventItem>) => repo.updateEvent(db, id, e)),
+      deleteEvent: mutate((id: number) => repo.deleteEvent(db, id)),
 
-    addSession: (item) =>
-      setData((prev) => ({ ...prev, sessions: addTo(prev.sessions, item) })),
-    updateSession: (id, changes) =>
-      setData((prev) => ({
-        ...prev,
-        sessions: updateIn(prev.sessions, id, changes),
-      })),
-    deleteSession: (id) =>
-      setData((prev) => ({ ...prev, sessions: removeFrom(prev.sessions, id) })),
+      addMatch: mutate((m: NewItem<MatchRecord>) => repo.addMatch(db, playerId, m)),
+      updateMatch: mutate((id: number, m: NewItem<MatchRecord>) => repo.updateMatch(db, id, m)),
+      deleteMatch: mutate((id: number) => repo.deleteMatch(db, id)),
 
-    addCheckIn: (item) =>
-      setData((prev) => ({ ...prev, checkIns: addTo(prev.checkIns, item) })),
-    updateCheckIn: (id, changes) =>
-      setData((prev) => ({
-        ...prev,
-        checkIns: updateIn(prev.checkIns, id, changes),
-      })),
-    deleteCheckIn: (id) =>
-      setData((prev) => ({ ...prev, checkIns: removeFrom(prev.checkIns, id) })),
+      addSession: mutate((t: NewItem<TrainingSession>) => repo.addTraining(db, playerId, t)),
+      updateSession: mutate((id: number, t: NewItem<TrainingSession>) =>
+        repo.updateTraining(db, id, t),
+      ),
+      deleteSession: mutate((id: number) => repo.deleteTraining(db, id)),
 
-    addGoal: (item) =>
-      setData((prev) => ({ ...prev, goals: addTo(prev.goals, item) })),
-    updateGoal: (id, changes) =>
-      setData((prev) => ({
-        ...prev,
-        goals: updateIn(prev.goals, id, changes),
-      })),
-    deleteGoal: (id) =>
-      setData((prev) => ({ ...prev, goals: removeFrom(prev.goals, id) })),
+      addCheckIn: mutate((c: NewItem<MindsetCheckIn>) => repo.addCheckIn(db, playerId, c)),
+      deleteCheckIn: mutate((id: number) => repo.deleteCheckIn(db, id)),
 
-    resetAllData: () => setData(defaultData),
-  };
+      addGoal: mutate((g: NewItem<Goal>) => repo.addGoal(db, playerId, g)),
+      updateGoal: mutate((id: number, g: NewItem<Goal>) => repo.updateGoal(db, id, g)),
+      deleteGoal: mutate((id: number) => repo.deleteGoal(db, id)),
 
-  return (
-    <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>
-  );
+      resetAllData: mutate(() => repo.resetPlayerData(db, playerId)),
+    };
+  }, [db, data, loaded, error, refresh]);
+
+  return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;
 }
-
-// ---------- Kako zasloni dobijo podatke ----------
 
 export function useAppData(): AppDataContextValue {
   const context = useContext(AppDataContext);

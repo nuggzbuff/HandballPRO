@@ -1,56 +1,47 @@
-# Welcome to your Expo app 👋
+# HandballPRO 🤾
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Mobilna aplikacija za rokometaše: urnik, treningi, tekme s statistiko, grafi napredka,
+mentalna priprava in profil z osebnimi cilji. Podatki so shranjeni lokalno v SQLite,
+rokometni rezultati prihajajo iz TheSportsDB, vreme pa iz Open-Meteo.
 
-## Get started
+Podrobna zgradba: **[ARCHITECTURE.md](ARCHITECTURE.md)**.
 
-1. Install dependencies
+## Zahteve
 
-   ```bash
-   npm install
-   ```
+- Node.js 22.13+ (ali 24 / 26)
+- Android telefon z aplikacijo **Expo Go** (za razvoj) ali Android emulator
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Zagon med razvojem
 
 ```bash
-npm run reset-project
+npm install
+cp .env.example .env      # neobvezno – privzeto se uporabi javni ključ "123"
+npm start                 # skeniraj QR kodo z Expo Go
+npm run android           # ali odpri na priključenem telefonu / emulatorju
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Preverjanje kode
 
-### Other setup steps
+```bash
+npm run typecheck   # TypeScript
+npm run lint        # ESLint
+npm run format      # Prettier (popravi) | npm run format:check (samo preveri)
+npm test            # Jest + React Native Testing Library
+npm run check       # vse zgoraj naenkrat (enako kot GitHub Actions)
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Android APK (EAS Build)
 
-## Learn more
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest init
+npm run build:apk          # = eas build --platform android --profile preview
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+Povezavo do `.apk` odpri na telefonu in ga namesti. Več v razdelku _Android build_ v
+[ARCHITECTURE.md](ARCHITECTURE.md#8-android-build).
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Viri podatkov
 
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- [TheSportsDB](https://www.thesportsdb.com/) – rokometne lige, rezultati in tekme (brezplačni ključ)
+- [Open-Meteo](https://open-meteo.com/) – vremenska napoved (brez ključa, nekomercialna raba)

@@ -30,8 +30,20 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
+# local env files (API ključi) – .env.example ostane v repozitoriju
+.env
 .env*.local
+!.env.example
+
+# EAS / Android podpisovanje
+credentials.json
+*.keystore
+google-services.json
+*.apk
+*.aab
+
+# testi
+coverage/
 
 # typescript
 *.tsbuildinfo

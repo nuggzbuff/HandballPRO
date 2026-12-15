@@ -13,13 +13,7 @@ type IconName = React.ComponentProps<typeof Ionicons>["name"];
 // Naredi ikono zavihka: polna in oranžna, ko je aktiven,
 // obrobljena in siva, ko ni.
 function tabIcon(active: IconName, inactive: IconName) {
-  return function TabIcon({
-    focused,
-    size,
-  }: {
-    focused: boolean;
-    size: number;
-  }) {
+  return function TabIcon({ focused, size }: { focused: boolean; size: number }) {
     return (
       <Ionicons
         name={focused ? active : inactive}
